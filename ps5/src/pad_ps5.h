@@ -14,4 +14,12 @@ void nfsu2_ps5_translate_pad(const Nfsu2PadData *src, XBOX_GAMEPAD *dst);
 void nfsu2_ps5_input_shutdown(void);
 uint32_t nfsu2_ps5_pad_buttons(void);
 void nfsu2_ps5_pad_hold(int menu_open);
+/* Pad state shared with the recompiled game.  The right stick is kept in
+ * XInput sign/scale convention, like the gamepad struct nfsu2_ps5_translate_pad
+ * produces, for the right-stick camera look. */
+extern volatile int16_t nfsu2_ps5_rstick[2][2];
+/* Options -> Gameplay.  The trigger effects are applied to pads that are
+ * already open; a later hot-plug gets the current setting when it connects. */
+void nfsu2_ps5_set_triggers(int on);
+void nfsu2_ps5_set_steer_linearity(int level);
 #endif

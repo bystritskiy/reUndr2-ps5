@@ -140,8 +140,11 @@ opened once, a hint shows after the intro movies.
 - **Graphics:** Resolution Scale (`1x` to `4.5x`), Anti-Aliasing (FXAA), Anisotropic Filtering,
   Square Pixels, Car Reflections, Motion Blur (`Off`, `Low`, `Original`), Detail Distance,
   Geometry Precision.
-- **Gameplay:** Vibration (`Off` to `100%`); Text Language and Voice Language when the game has a
-  second language (they apply after a restart).
+- **Gameplay:** Vibration (`Off` to `100%`); Adaptive Triggers (R2 throttle and L2 brake
+  resistance on a DualSense); Steering Linearity (`Off`, `25%`, `50%`, `75%`, `100%`, shaping the
+  left stick before the title's steering); Right Stick Look (the right stick turns the driving
+  camera and springs back; works for both players in split screen); Text Language and Voice
+  Language when the game has a second language (they apply after a restart).
 - **Audio:** Multichannel Sound (`On`: music and the front pair also play from the centre,
   subwoofer and rear speakers; `Off`: only the game's own surround mix) and Speaker Test (a tone
   from one speaker at a time, or from all of them in turn; it stops when the menu closes).
@@ -167,6 +170,9 @@ Settings saved in the menu override the configuration file below.
 | `RECOMP_FPS_LOG` | 0 | fps in the log every 10 seconds |
 | `NFSU2_HD` | 1 | 0 turns the HD textures off, and the PlayStation prompts with them |
 | `NFSU2_FMV` | 1 | 0 plays movies from the disc even when the app has upscaled movie packs |
+| `NFSU2_ADAPTIVE_TRIGGERS` | 1 | Adaptive Triggers until they are changed in the menu |
+| `NFSU2_STEER_LINEARITY` | 0 | Steering Linearity level, 0 to 4, until it is changed in the menu |
+| `NFSU2_FREE_LOOK` | 1 | 0 turns Right Stick Look off; `NFSU2_LOOK_MS` sets the ease time |
 
 ## Your files
 

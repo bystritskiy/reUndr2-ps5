@@ -12,6 +12,7 @@ extern int scePadClose(int);
 extern int scePadReadState(int, void *);
 extern int scePadSetVibration(int, const void *);
 extern int scePadSetVibrationMode(int, int);
+extern int scePadSetTriggerEffect(int, const void *);
 extern int sceUserServiceInitialize(const void *);
 extern int sceUserServiceGetInitialUser(int *);
 /* Public UserService ABI: four signed user IDs; unused entries are -1. */
@@ -30,6 +31,31 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 static uint64_t next_scan;
 static void (*host_filter)(void *, unsigned);
+/* Right stick for the game's camera look; XInput sign convention. */
+volatile int16_t nfsu2_ps5_rstick[PAD_PORTS][2];
+
+/* Public ScePadTriggerEffectParam layout (Steamworks' isteamdualsense.h):
+ * trigger mask, then one command per trigger, L2 first.  The mode numbers
+ * and data bytes are the public DualSense trigger-effect parameters. */
+enum {
+    TRIGGER_OFF = 0,
+    TRIGGER_FEEDBACK = 1,
+    TRIGGER_MULTI = 4,
+    TRIGGER_SLOPE = 5
+};
+typedef struct {
+    uint8_t mask;
+    uint8_t padding[7];
+    struct {
+        int32_t mode;
+        uint8_t padding[4];
+        uint8_t data[48];
+    } command[2];
+} PadTriggerEffect;
+_Static_assert(sizeof(PadTriggerEffect) == 120, "ScePadTriggerEffectParam ABI");
+static int s_triggers = 1;
+static int s_trigger_mode = TRIGGER_SLOPE;
+static int s_trigger_failures;
 /* Port menu (port_menu.cpp): while it is open, and until the buttons that
  * opened or closed it are released, the title sees no buttons from pad 1. */
 #define ALL_BUTTONS 0x0011FFFEu
@@ -89,10 +115,79 @@ static void connection(PadSlot *slot, int connected)
         slot->connected = connected;
     }
 }
+static void trigger_ramp(PadTriggerEffect *p, int trigger, int start, int end,
+                         int start_strength, int end_strength)
+{
+    uint8_t *d = p->command[trigger].data;
+    int pos;
+
+    p->mask |= trigger == 0 ? 0x01 : 0x02;
+    p->command[trigger].mode = s_trigger_mode;
+    if (s_trigger_mode == TRIGGER_SLOPE) {
+        d[0] = (uint8_t)start;
+        d[1] = (uint8_t)end;
+        d[2] = (uint8_t)start_strength;
+        d[3] = (uint8_t)end_strength;
+    } else if (s_trigger_mode == TRIGGER_MULTI) {
+        for (pos = 0; pos < 10; ++pos) {
+            int step = (pos < start ? start : pos > end ? end : pos) - start;
+            d[pos] = (uint8_t)(start_strength +
+                               (end_strength - start_strength) * step /
+                               (end > start ? end - start : 1));
+        }
+    } else {
+        /* Plain feedback has one strength: keep the end-of-travel
+         * resistance, which is what the racing pads use it for. */
+        d[0] = (uint8_t)start;
+        d[1] = (uint8_t)end_strength;
+    }
+}
+static void trigger_apply_locked(PadSlot *slot)
+{
+    PadTriggerEffect p;
+    int rc;
+
+    if (slot->handle < 0 || !slot->connected)
+        return;
+    if (!s_triggers) {
+        memset(&p, 0, sizeof p);
+        p.mask = 0x03;
+        (void)scePadSetTriggerEffect(slot->handle, &p);
+        return;
+    }
+    for (;;) {
+        memset(&p, 0, sizeof p);
+        trigger_ramp(&p, 0, 2, 8, 2, 6);       /* L2: brake */
+        trigger_ramp(&p, 1, 1, 9, 1, 3);       /* R2: throttle */
+        rc = scePadSetTriggerEffect(slot->handle, &p);
+        if (rc >= 0)
+            return;
+        if (s_trigger_failures++ < 8)
+            fprintf(stderr, "[pad] trigger mode %d refused: 0x%08X\n",
+                    s_trigger_mode, (unsigned)rc);
+        if (s_trigger_mode == TRIGGER_SLOPE)
+            s_trigger_mode = TRIGGER_MULTI;
+        else if (s_trigger_mode == TRIGGER_MULTI)
+            s_trigger_mode = TRIGGER_FEEDBACK;
+        else
+            return;
+    }
+}
+static void trigger_off_locked(PadSlot *slot)
+{
+    PadTriggerEffect p;
+
+    if (slot->handle < 0)
+        return;
+    memset(&p, 0, sizeof p);
+    p.mask = 0x03;
+    (void)scePadSetTriggerEffect(slot->handle, &p);
+}
 static void release(PadSlot *slot)
 {
     if (slot->handle >= 0) {
         const uint8_t stop[2] = {0,0};
+        trigger_off_locked(slot);
         scePadSetVibration(slot->handle, stop);
         if (slot->owned) scePadClose(slot->handle);
     }
@@ -115,7 +210,12 @@ static int read_slot(PadSlot *slot, Nfsu2PadData *data)
         release(slot);
         return 0;
     }
-    connection(slot, data->connected != 0);
+    {
+        int was = slot->connected;
+        connection(slot, data->connected != 0);
+        if (!was && slot->connected)
+            trigger_apply_locked(slot);
+    }
     return slot->connected;
 }
 static int contains(const LoginUsers *users, int user)
@@ -167,6 +267,7 @@ static void scan_locked(void)
             candidate.packet = slots[1].packet;
             slots[1] = candidate;
             connection(&slots[1], 1);
+            trigger_apply_locked(&slots[1]);
             break;
         }
         /* candidate is not in slots: do not emit a connection log for it. */
@@ -191,7 +292,12 @@ DWORD xbox_InputGetState(DWORD port, XBOX_INPUT_STATE *state)
         }
         if (port == 0) data.buttons = combo_filter(data.buttons);
         nfsu2_ps5_translate_pad(&data, &state->Gamepad);
+        nfsu2_ps5_rstick[port][0] = state->Gamepad.sThumbRX;
+        nfsu2_ps5_rstick[port][1] = state->Gamepad.sThumbRY;
         state->dwPacketNumber = ++slots[port].packet;
+    } else {
+        nfsu2_ps5_rstick[port][0] = 0;
+        nfsu2_ps5_rstick[port][1] = 0;
     }
     pthread_mutex_unlock(&lock);
     if (ok && filter) filter(state, port);
@@ -235,6 +341,15 @@ void nfsu2_ps5_input_shutdown(void)
         release(&slots[i]); slots[i].user = INVALID_USER;
     }
     next_scan = 0;
+    pthread_mutex_unlock(&lock);
+}
+
+void nfsu2_ps5_set_triggers(int on)
+{
+    pthread_mutex_lock(&lock);
+    s_triggers = on != 0;
+    for (unsigned i=0; i<PAD_PORTS; ++i)
+        trigger_apply_locked(&slots[i]);
     pthread_mutex_unlock(&lock);
 }
 

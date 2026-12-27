@@ -38,9 +38,9 @@ Main menu, right, 2 Player Split-Screen; at car select each player presses Optio
 PORT SETTINGS
 
 Touchpad + Options in the game opens the port's settings: graphics, motion
-blur, vibration, sound, frame rate and a benchmark, with what is new in each
-version. L1/R1 switch tabs, Circle closes. The game's own Options are as on
-the Xbox.
+blur, vibration, adaptive triggers, steering linearity, right-stick camera
+look, sound, frame rate and a benchmark, with what is new in each version.
+L1/R1 switch tabs, Circle closes. The game's own Options are as on the Xbox.
 
 SOUND
 

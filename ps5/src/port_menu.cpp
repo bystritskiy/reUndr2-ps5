@@ -76,6 +76,7 @@ const char *const kLod[] = { "Original", "2x", "4x", "8x" };
 const char *const kGrid[] = { "Native", "Original" };
 const char *const kFps[] = { "60 fps", "30 fps" };
 const char *const kBlur[] = { "Off", "Low", "Original" };
+const char *const kSteer[] = { "Off", "25%", "50%", "75%", "100%" };
 const char *const kVib[] = { "Off", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" };
 const char *const kTest[] = { "Off", "Front Left", "Front Right", "Centre", "Subwoofer", "Surround Left",
                               "Surround Right", "Back Left", "Back Right", "All in Turn" };
@@ -90,6 +91,9 @@ const Row kRows[] = {
     { "Detail Distance", NFSU2_OPT_LOD, kLod, kGraphics },
     { "Geometry Precision", NFSU2_OPT_GRID3D, kGrid, kGraphics },
     { "Vibration", NFSU2_OPT_VIBRATION, kVib, kGameplay },
+    { "Adaptive Triggers", NFSU2_OPT_TRIGGERS, kOffOn, kGameplay },
+    { "Steering Linearity", NFSU2_OPT_STEER, kSteer, kGameplay },
+    { "Right Stick Look", NFSU2_OPT_FREE_LOOK, kOffOn, kGameplay },
     { "Text Language", NFSU2_OPT_TEXT_LANG, nullptr, kGameplay },
     { "Voice Language", NFSU2_OPT_VOICE_LANG, nullptr, kGameplay },
     { "Multichannel Sound", NFSU2_OPT_SPEAKERS, kOffOn, kAudio },

@@ -24,5 +24,17 @@ int main(void)
         nfsu2_ps5_translate_pad(&p,&g);
         assert(!g.sThumbLX&&!g.sThumbLY&&!g.sThumbRX&&!g.sThumbRY);
     }
+    /* Steering Linearity: a non-zero level sharpens small deflections and
+       level 0 restores the unshaped left stick. */
+    p.connected=1;p.buttons=0;p.lx=160;p.ly=p.rx=p.ry=128;
+    nfsu2_ps5_set_steer_linearity(0);
+    nfsu2_ps5_translate_pad(&p,&g);
+    int16_t plain=g.sThumbLX;
+    nfsu2_ps5_set_steer_linearity(4);
+    nfsu2_ps5_translate_pad(&p,&g);
+    assert(g.sThumbLX > plain + 2000);
+    nfsu2_ps5_set_steer_linearity(0);
+    nfsu2_ps5_translate_pad(&p,&g);
+    assert(g.sThumbLX == plain);
     puts("DualSense mapping: pass");
 }
