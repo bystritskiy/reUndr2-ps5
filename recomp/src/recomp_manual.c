@@ -24,6 +24,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
+#include <time.h>
 
 /* The generated register model (g_eax/g_esp are thread-local there) and the
  * XBOX_PTR/MEM32 accessors; the register names below are its macros. */
@@ -1859,6 +1860,10 @@ extern void sub_000CE680_gen(void);
 /* ps5/src/audio_ps5.c */
 extern void nfsu2_audio_set_spread(int on);
 extern void nfsu2_audio_set_test(int channel);
+/* ps5/src/input_ps5.c, ps5/src/pad_map.c */
+extern void nfsu2_ps5_set_triggers(int on);
+extern void nfsu2_ps5_set_steer_linearity(int level);
+extern volatile int16_t nfsu2_ps5_rstick[2][2];
 #endif
 extern void sub_000B5140_gen(void);
 extern void sub_000B51A0_gen(void);
@@ -1890,6 +1895,9 @@ static int s_vib_idx = 10;              /* vibration in 10% steps: 100% */
 #ifdef NFSU2_PS5
 static int s_speakers = 1;              /* Multichannel Sound: 0 off, 1 on */
 static int s_speaker_test;              /* 0 off, 1..8 one channel, 9 walk */
+static int s_triggers = 1;              /* Adaptive Triggers: 0 off, 1 on */
+static int s_steer = 0;                 /* Steering Linearity: 0..4 */
+static int s_free_look = 1;             /* Right Stick Look: 0 off, 1 on */
 #endif
 
 typedef struct {
@@ -2029,6 +2037,8 @@ static void options_log(void)
     static const char *const tests[] = { "off", "FL", "FR", "C", "LFE", "LS", "RS", "BL", "BR", "walk" };
     fprintf(stderr, "[options] multichannel sound %s, speaker test %s\n",
             s_speakers ? "on" : "off", tests[s_speaker_test]);
+    fprintf(stderr, "[options] adaptive triggers %s, steering linearity %d%%, right stick look %s\n",
+            s_triggers ? "on" : "off", s_steer * 25, s_free_look ? "on" : "off");
 #endif
 #ifdef NFSU2_VULKAN
     fprintf(stderr, "[options] car reflections %s, resolution scale %d%%%s, anti-aliasing %s,"
@@ -2061,6 +2071,17 @@ void nfsu2_options_load(void)
             int t = atoi(e);
             s_speaker_test = t >= 0 && t <= 9 ? t : 0;
         }
+        e = getenv("NFSU2_ADAPTIVE_TRIGGERS");
+        if (e && *e)
+            s_triggers = atoi(e) != 0;
+        e = getenv("NFSU2_STEER_LINEARITY");
+        if (e && *e) {
+            int v = atoi(e);
+            s_steer = v < 0 ? 0 : v > 4 ? 4 : v;
+        }
+        e = getenv("NFSU2_FREE_LOOK");
+        if (e && *e)
+            s_free_look = atoi(e) != 0;
     }
 #endif
     if (f) {
@@ -2094,6 +2115,14 @@ void nfsu2_options_load(void)
 #ifdef NFSU2_PS5
             else if (!strncmp(line, "speakers=", 9))
                 s_speakers = line[9] != '0';
+            else if (!strncmp(line, "triggers=", 9))
+                s_triggers = line[9] != '0';
+            else if (!strncmp(line, "steer=", 6)) {
+                int v = atoi(line + 6);
+                s_steer = v < 0 ? 0 : v > 4 ? 4 : v;
+            }
+            else if (!strncmp(line, "look=", 5))
+                s_free_look = line[5] != '0';
 #endif
             else if (!strncmp(line, "aniso=", 6)) {
                 int a = atoi(line + 6);
@@ -2138,6 +2167,8 @@ void nfsu2_options_load(void)
     lang_changed();
 #ifdef NFSU2_PS5
     speakers_changed();
+    nfsu2_ps5_set_triggers(s_triggers);
+    nfsu2_ps5_set_steer_linearity(s_steer);
 #endif
 #ifdef NFSU2_VULKAN
     {
@@ -2169,7 +2200,8 @@ static void options_save(void)
     }
     fprintf(f, "reflections=%d\nmotion_blur=%d\nvibration=%d\n", s_refl, s_blur, s_vib_idx * 10);
 #ifdef NFSU2_PS5
-    fprintf(f, "speakers=%d\n", s_speakers);   /* Speaker Test is never kept */
+    fprintf(f, "speakers=%d\ntriggers=%d\nsteer=%d\nlook=%d\n",
+            s_speakers, s_triggers, s_steer, s_free_look);   /* Speaker Test is never kept */
 #endif
     if (s_scale_saved)
         fprintf(f, "scale=%d\n", s_scale_pct[s_scale_idx]);
@@ -2202,8 +2234,11 @@ int nfsu2_opt_steps(int id)
     case NFSU2_OPT_BLUR: return 3;
 #ifdef NFSU2_PS5
     case NFSU2_OPT_SPEAKER_TEST: return 10;
+    case NFSU2_OPT_TRIGGERS: case NFSU2_OPT_FREE_LOOK: return 2;
+    case NFSU2_OPT_STEER: return 5;
 #else
     case NFSU2_OPT_SPEAKERS: case NFSU2_OPT_SPEAKER_TEST: return 0;
+    case NFSU2_OPT_TRIGGERS: case NFSU2_OPT_FREE_LOOK: case NFSU2_OPT_STEER: return 0;
 #endif
     default: return id >= 0 && id < NFSU2_OPT_COUNT ? 2 : 0;
     }
@@ -2229,6 +2264,9 @@ int nfsu2_opt_get(int id)
 #ifdef NFSU2_PS5
     case NFSU2_OPT_SPEAKERS: return s_speakers;
     case NFSU2_OPT_SPEAKER_TEST: return s_speaker_test;
+    case NFSU2_OPT_TRIGGERS: return s_triggers;
+    case NFSU2_OPT_STEER: return s_steer;
+    case NFSU2_OPT_FREE_LOOK: return s_free_look;
 #endif
     }
     return 0;
@@ -2258,6 +2296,9 @@ void nfsu2_opt_set(int id, int v)
 #ifdef NFSU2_PS5
     case NFSU2_OPT_SPEAKERS: s_speakers = v; speakers_changed(); break;
     case NFSU2_OPT_SPEAKER_TEST: s_speaker_test = v; speakers_changed(); break;
+    case NFSU2_OPT_TRIGGERS: s_triggers = v; nfsu2_ps5_set_triggers(v); break;
+    case NFSU2_OPT_STEER: s_steer = v; nfsu2_ps5_set_steer_linearity(v); break;
+    case NFSU2_OPT_FREE_LOOK: s_free_look = v; break;
 #endif
     }
 }
@@ -2507,6 +2548,149 @@ void sub_00076A70(void)
             fprintf(stderr, " %s %d%%", s_vol_rows[i].key, (int)(s_vol[i] * 100.0f + 0.5f));
         fprintf(stderr, "%s\n", changed ? "" : " (restored)");
     }
+}
+
+/* ── Right-stick camera look (sub_00099AA0) ─────────────────────────
+ *
+ * The Xbox game has no free look. The driving camera (CubicCameraMover:
+ * ctor sub_0005F000, vtable 0x344880, update sub_00060CA0; bumper, hood
+ * and chase views alike) builds its view once a frame with
+ * sub_00099AA0(out, eye, target, up), a cdecl look-at matrix, from
+ * 0x00061226 (returns to 0x0006122B) with edi = the mover; the mover's
+ * +0x10 is its view (1 = player 1, 2 = player 2 in split screen). Other
+ * movers (replay, garage, NIS, mirror) are left alone.
+ *
+ * The stick points the view: up = ahead (unchanged), right = look right,
+ * down = look back; released, the camera swings back. The turn eases in
+ * and out (NFSU2_LOOK_MS, default 90 ms to ~63%). In chase views (POV 0,
+ * eye ~6 m from the target, which sits on the car) the eye orbits the
+ * target, circling the car; in bumper/hood views (POV 2, target ~1 m
+ * ahead; White cycles them) the target turns round the eye. The vectors
+ * are rewritten in place, so the rest of the update (the listener, the
+ * camera's position) sees the turned camera. Options -> Gameplay ->
+ * Right Stick Look turns it off; NFSU2_FREE_LOOK=0 turns it off at boot.
+ * NFSU2_LOOK_TEST=<x>,<y> holds the stick there (scripted tests);
+ * NFSU2_LOOK_TRACE=1 logs the vectors once a second. */
+extern void sub_00099AA0_gen(void);
+static struct {
+    int trace, test, tx, ty;
+    float tau;
+} s_look;
+
+static void look_init(void)
+{
+    const char *e = getenv("NFSU2_LOOK_TRACE");
+    s_look.trace = e && *e && *e != '0';
+    e = getenv("NFSU2_LOOK_TEST");
+    s_look.test = e && sscanf(e, "%d,%d", &s_look.tx, &s_look.ty) == 2;
+    e = getenv("NFSU2_LOOK_MS");
+    s_look.tau = (e && atoi(e) > 0 ? atoi(e) : 90) / 1000.0f;
+    fprintf(stderr, "[look] right-stick camera look %s (Options -> Gameplay)\n",
+            s_free_look ? "on" : "off");
+}
+
+static double look_now(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec * 1e-9;
+}
+
+/* v turned by a (radians) about the unit axis u (Rodrigues). */
+static void look_rotate(float v[3], const float u[3], float a)
+{
+    float c = cosf(a), s = sinf(a);
+    float d = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+    float x[3] = { u[1] * v[2] - u[2] * v[1],
+                   u[2] * v[0] - u[0] * v[2],
+                   u[0] * v[1] - u[1] * v[0] };
+    int i;
+    for (i = 0; i < 3; i++)
+        v[i] = v[i] * c + x[i] * s + u[i] * d * (1.0f - c);
+}
+
+void sub_00099AA0(void)
+{
+    static float yaw[2];
+    static double last[2];
+    uint32_t peye, ptgt, pup, view;
+    float eye[3], tgt[3], up[3], off[3], len, target = 0.0f, diff, k;
+    double now;
+    int pad, x, y, i;
+
+    if (MEM32(esp) != 0x0006122Bu) {
+        sub_00099AA0_gen();
+        return;
+    }
+    if (s_look.tau == 0.0f)
+        look_init();
+    view = MEM32(edi + 0x10);
+    pad = view == 2 ? 1 : 0;
+    if (!s_free_look) {
+        yaw[pad] = 0.0f;
+        sub_00099AA0_gen();
+        return;
+    }
+    peye = MEM32(esp + 8);
+    ptgt = MEM32(esp + 12);
+    pup = MEM32(esp + 16);
+
+    /* Stick direction -> target yaw; zero inside the dead zone. */
+    x = s_look.test ? s_look.tx : nfsu2_ps5_rstick[pad][0];
+    y = s_look.test ? s_look.ty : nfsu2_ps5_rstick[pad][1];
+    if ((float)x * x + (float)y * y > 9000.0f * 9000.0f)
+        target = atan2f((float)x, (float)y);
+
+    /* Ease toward it the short way round (down = +-180 degrees alike). */
+    now = look_now();
+    k = (float)(now - last[pad]);
+    last[pad] = now;
+    if (k < 0.0f || k > 0.1f)
+        k = 0.1f;
+    k = 1.0f - expf(-k / s_look.tau);
+    diff = target - yaw[pad];
+    while (diff > 3.14159265f) diff -= 6.28318531f;
+    while (diff < -3.14159265f) diff += 6.28318531f;
+    yaw[pad] += diff * k;
+    if (yaw[pad] > 3.14159265f) yaw[pad] -= 6.28318531f;
+    if (yaw[pad] < -3.14159265f) yaw[pad] += 6.28318531f;
+    if (target == 0.0f && fabsf(yaw[pad]) < 1e-3f)
+        yaw[pad] = 0.0f;
+
+    for (i = 0; i < 3; i++) {
+        eye[i] = MEMF(peye + 4u * i);
+        tgt[i] = MEMF(ptgt + 4u * i);
+        up[i] = MEMF(pup + 4u * i);
+    }
+    if (s_look.trace) {
+        static double told[2];
+        if (now - told[pad] > 1.0) {
+            told[pad] = now;
+            fprintf(stderr, "[look] view %u pov %u/%u yaw %.1f eye %.2f %.2f %.2f "
+                    "target %.2f %.2f %.2f up %.2f %.2f %.2f\n", view,
+                    MEM32(edi + 0x48), MEM32(edi + 0x4C), yaw[pad] * 57.29578f,
+                    eye[0], eye[1], eye[2], tgt[0], tgt[1], tgt[2], up[0], up[1], up[2]);
+        }
+    }
+    len = sqrtf(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+    if (yaw[pad] != 0.0f && len > 1e-6f) {
+        float d2;
+        for (i = 0; i < 3; i++) {
+            up[i] /= len;
+            off[i] = eye[i] - tgt[i];
+        }
+        d2 = off[0] * off[0] + off[1] * off[1] + off[2] * off[2];
+        /* Looking right = the eye swings left of the target: -yaw about up. */
+        look_rotate(off, up, -yaw[pad]);
+        if (d2 > 2.5f * 2.5f) {
+            for (i = 0; i < 3; i++)
+                MEMF(peye + 4u * i) = tgt[i] + off[i];
+        } else {
+            for (i = 0; i < 3; i++)
+                MEMF(ptgt + 4u * i) = eye[i] - off[i];
+        }
+    }
+    sub_00099AA0_gen();
 }
 
 /* ── Manual function overrides ─────────────────────────────── */

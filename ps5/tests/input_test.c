@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdint.h>
 #include <time.h>
 typedef struct { int user[4]; } LoginUsers;
 static int users[4] = {10,20,-1,-1}, initial=10, list_error;
@@ -12,6 +13,8 @@ static unsigned buttons[4], filter_calls[2];
 static uint8_t motors[4][2];
 static int initialized, pad_initialized, list_calls;
 static time_t ticks = 1;
+static uint8_t last_trigger[120];
+static int trigger_calls;
 static int index_of(int user) { assert(user>=10 && user<=40 && user%10==0);return user/10-1; }
 int clock_gettime(clockid_t id, struct timespec *out)
 { assert(id==CLOCK_MONOTONIC);*out=(struct timespec){.tv_sec=ticks};return 0; }
@@ -41,6 +44,8 @@ int scePadReadState(int handle, void *out)
 }
 int scePadSetVibration(int handle, const void *data)
 { int i=handle-100;assert(i>=0&&i<4);memcpy(motors[i],data,2);return 0; }
+int scePadSetTriggerEffect(int handle, const void *param)
+{ int i=handle-100;assert(i>=0&&i<4);assert(param);memcpy(last_trigger,param,sizeof last_trigger);trigger_calls++;return 0; }
 static void filter(void *state, unsigned port)
 { assert(state&&port<2);filter_calls[port]++; }
 extern void xbox_InputSetHostFilter(void (*)(void *,unsigned));
@@ -60,6 +65,9 @@ int main(void)
     assert(p2.Gamepad.bAnalogButtons[XBOX_BUTTON_B]==255 && !p2.Gamepad.bAnalogButtons[XBOX_BUTTON_A]);
     assert(p1.dwPacketNumber==1 && p2.dwPacketNumber==1);
     assert(filter_calls[0]==1&&filter_calls[1]==1);
+    assert(trigger_calls>0 && last_trigger[0]==0x03);
+    uint32_t trigger_mode;memcpy(&trigger_mode,last_trigger+8,sizeof trigger_mode);
+    assert(trigger_mode==5); /* slope feedback, the preferred mode */
     get(2,0);get(0xffffffff,0);assert(xbox_InputGetState(0,NULL)==ERROR_DEVICE_NOT_CONNECTED);
     int scans=list_calls;for(int n=0;n<20;n++)get(0,1);assert(scans==list_calls);
     XBOX_VIBRATION v1={.wLeftMotorSpeed=0xabcd,.wRightMotorSpeed=0x1234};

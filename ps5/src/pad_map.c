@@ -2,6 +2,7 @@
 #include "pad_ps5.h"
 #include <string.h>
 #include <stddef.h>
+#include <math.h>
 _Static_assert(offsetof(Nfsu2PadData, connected) == 76, "libScePad connected ABI");
 static int16_t axis(uint8_t value, int invert)
 {
@@ -12,6 +13,32 @@ static int16_t axis(uint8_t value, int invert)
     if (magnitude > 32767) magnitude = 32767;
     if (magnitude < -32768) magnitude = -32768;
     return (int16_t)magnitude;
+}
+
+/* 0 is the game's original response.  Higher steps pre-shape the left stick
+ * with a smaller exponent, so a small deflection already steers more; 4 aims
+ * for a linear feel in front of the game's own speed-sensitive steering. */
+static volatile int s_steer_linearity;
+void nfsu2_ps5_set_steer_linearity(int level)
+{
+    s_steer_linearity = level < 0 ? 0 : level > 4 ? 4 : level;
+}
+static int16_t steer_axis(uint8_t value, int invert)
+{
+    static const float exponent[5] = { 1.0f, 0.88f, 0.76f, 0.64f, 0.52f };
+    int v = axis(value, invert), level = s_steer_linearity;
+    float x, m;
+
+    if (!level)
+        return (int16_t)v;
+    x = (float)v / 32768.0f;
+    m = fabsf(x);
+    m = powf(m, exponent[level]);
+    m = x < 0.0f ? -m : m;
+    m *= 32767.0f;
+    if (m > 32767.0f) m = 32767.0f;
+    if (m < -32768.0f) m = -32768.0f;
+    return (int16_t)m;
 }
 void nfsu2_ps5_translate_pad(const Nfsu2PadData *s, XBOX_GAMEPAD *d)
 {
@@ -28,6 +55,6 @@ void nfsu2_ps5_translate_pad(const Nfsu2PadData *s, XBOX_GAMEPAD *d)
         d->bAnalogButtons[i] = (s->buttons & face[i]) ? 255 : 0;
     d->bAnalogButtons[XBOX_BUTTON_LTRIGGER] = s->l2;
     d->bAnalogButtons[XBOX_BUTTON_RTRIGGER] = s->r2;
-    d->sThumbLX = axis(s->lx, 0); d->sThumbLY = axis(s->ly, 1);
+    d->sThumbLX = steer_axis(s->lx, 0); d->sThumbLY = axis(s->ly, 1);
     d->sThumbRX = axis(s->rx, 0); d->sThumbRY = axis(s->ry, 1);
 }

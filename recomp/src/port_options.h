@@ -21,6 +21,9 @@ enum {
     NFSU2_OPT_SPEAKERS,     /* off on: the 5.1 mix on the speakers (PS5) */
     NFSU2_OPT_SPEAKER_TEST, /* off, eight channels, all in turn; never kept */
     NFSU2_OPT_BLUR,         /* motion blur: off, low, original */
+    NFSU2_OPT_TRIGGERS,     /* adaptive triggers: off, on (PS5) */
+    NFSU2_OPT_STEER,        /* steering linearity: off, 25%, 50%, 75%, 100% (PS5) */
+    NFSU2_OPT_FREE_LOOK,    /* right stick drives the chase camera (PS5) */
     NFSU2_OPT_COUNT
 };
 

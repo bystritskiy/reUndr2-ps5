@@ -1,3 +1,7 @@
+01.003.000
+- Adaptive Triggers: resistance on R2 for the throttle and L2 for the brake; if a pad refuses the slope feedback, a simpler feedback mode is used.
+- Steering Linearity: Off, 25%, 50%, 75% or 100%, shaping the left stick before the title's own steering.
+- Right Stick Look: the right stick turns the driving camera and springs back when released. Works for both players in split screen.
 01.002.000
 - Port menu: press Touchpad + Options during the game. All of the port's settings are in one place now, and the game's own Options are as on the Xbox.
 - Sharper 3D geometry in 4K. Geometry Precision brings back the original 640×480 grid.
